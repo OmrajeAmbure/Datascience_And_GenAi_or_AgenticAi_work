@@ -1,30 +1,29 @@
-from fastapi import APIRouter,status,Depends
+from fastapi import APIRouter, HTTPException,status,Depends
 from schemas import CreateUserRequest
 from models import User
-from datetime import datetime, timedelta
+from sqlalchemy.orm import Session
+from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 
 
 from database import SessionLocal, engine, Base, get_db
 
-from jose import jwt
+from jose import JWTError, jwt
 
 router = APIRouter(
-    prefix="/users",
-    tags=["users"]
+    prefix="/auth",
+    tags=["auth"]
 )
-
-
 
 # Replace this with your actual secret key
 SECRET_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
 ALGORITHM = "HS256"
 
 bcrypt_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-oauth_bearer = OAuth2PasswordBearer(tokenUrl="users/token")
+oauth_bearer = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
-@router.post("/", status_code=status.HTTP_201_CREATED)
+@router.post("/register", status_code=status.HTTP_201_CREATED)
 async def create_user(
     create_user_request: CreateUserRequest,
     db=Depends(get_db)
@@ -44,23 +43,89 @@ async def create_user(
     db.refresh(create_user_model)
     return create_user_model
 
-@router.post("/login")  
-async def get_token(
+# LOGIN: Verify username/password and create JWT
+@router.post("/login")
+def get_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
-    db=Depends(get_db)
+    db: Session = Depends(get_db)
 ):
-    user = db.query(User).filter(User.username == form_data.username).first()
-    if not user:
-        return {"error": "Invalid username or password"}
-    
-    if not bcrypt_context.verify(form_data.password, user.hashed_password):
-        return {"error": "Invalid username or password"}
-    
-    # Here you would generate and return a token (e.g., JWT) for the authenticated user
-    encode = {'sub': user.username,'id': user.id, 'role': user.role}
-    expires = datetime.now() + timedelta(minutes=30)  # Token expiration time
-    encode.update({"exp": expires})
+    user = db.query(User).filter(
+        User.username == form_data.username
+    ).first()
 
-    token = jwt.encode(encode, SECRET_KEY, algorithm=ALGORITHM)
-    return {"message": "Login successful", "user_id": user.id, "token": token,'type':'bearer'}
+    if not user or not bcrypt_context.verify(
+        form_data.password,
+        user.hashed_password
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password"
+        )
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Inactive user"
+        )
+
+    expires = datetime.now(timezone.utc) + timedelta(minutes=30)
+
+    payload = {
+        "sub": str(user.id),
+        "role": user.role,
+        "exp": expires
+    }
+
+    token = jwt.encode(
+        payload,
+        SECRET_KEY,
+        algorithm=ALGORITHM
+    )
+
+    return {
+        "access_token": token,
+        "token_type": "bearer"
+    }
+
+
+# AUTHENTICATION: Verify existing JWT
+def get_current_user(
+    token: str = Depends(oauth_bearer),
+    db: Session = Depends(get_db)
+):
+    try:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+
+        user_id = payload.get("sub")
+
+        if user_id is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid token"
+            )
+
+        user = db.query(User).filter(
+            User.id == int(user_id)
+        ).first()
+
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=401,
+                detail="User not found or inactive"
+            )
+
+        return {
+            "id": user.id,
+            "username": user.username,
+            "role": user.role
+        }
+
+    except (JWTError, ValueError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token"
+        )

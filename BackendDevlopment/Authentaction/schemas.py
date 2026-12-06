@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel,Field
 
 class CreateUserRequest(BaseModel):
     username: str
@@ -12,19 +12,24 @@ class CreateUserResponse(BaseModel):
     id: int
     username: str
     email : str
-    farist_name: str
+    first_name: str
     last_name : str
+
+class UserVerification(BaseModel):
+    password: str
+    new_password: str = Field(min_length=6)
 
 class CreateTodoRequest(BaseModel):
     title: str
     description: str
     priority: int
-    completed: bool
-    
+    completed: bool = False
+
 class CreateTodoResponse(BaseModel):
     id: int
     title: str
     description: str
     priority: int
     completed: bool
-    
+    owner_id: int
+
