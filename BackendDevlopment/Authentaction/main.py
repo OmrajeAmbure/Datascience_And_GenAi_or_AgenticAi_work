@@ -11,12 +11,13 @@ app = FastAPI()
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
+@app.get("/healthy")
+async def demo():
+    return {"Status":"Healthy"}
+
 # Register routers
 app.include_router(auth.router)
 app.include_router(todos.router)
 app.include_router(admin.router)
 app.include_router(user.router)
 
-@app.get("/")
-async def demo():
-    return "Hello world"

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException,status,Depends
-from schemas import CreateUserRequest
+from schemas import CreateUserRequest, UserResponse
 from models import User
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
@@ -23,10 +23,14 @@ ALGORITHM = "HS256"
 bcrypt_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth_bearer = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    response_model=UserResponse
+)
 async def create_user(
     create_user_request: CreateUserRequest,
-    db=Depends(get_db)
+    db: Session = Depends(get_db)
 ):
     create_user_model = User(
         username=create_user_request.username,
@@ -34,13 +38,16 @@ async def create_user(
         first_name=create_user_request.first_name,
         last_name=create_user_request.last_name,
         role=create_user_request.role,
-        hashed_password=bcrypt_context.hash(create_user_request.password),
+        hashed_password=bcrypt_context.hash(
+            create_user_request.password
+        ),
         is_active=True
     )
 
     db.add(create_user_model)
     db.commit()
     db.refresh(create_user_model)
+
     return create_user_model
 
 # LOGIN: Verify username/password and create JWT
@@ -129,3 +136,9 @@ def get_current_user(
             status_code=401,
             detail="Invalid or expired token"
         )
+
+@router.get("/me")
+def read_current_user(
+    current_user: dict = Depends(get_current_user)
+):
+    return current_user

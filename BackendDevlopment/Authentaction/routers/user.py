@@ -2,7 +2,7 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, status, HTTPException
 from models import User
-from schemas import UserVerification
+from schemas import UserResponse, UserVerification
 from database import get_db
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
@@ -19,7 +19,7 @@ db_dependency = Annotated[Session, Depends(get_db)]
 user_dependencies = Annotated[dict, Depends(get_current_user)]
 
 
-@router.get("/", status_code=status.HTTP_200_OK)
+@router.get("/", status_code=status.HTTP_200_OK,response_model=UserResponse)
 async def get_user(
     user: user_dependencies,
     db: db_dependency
